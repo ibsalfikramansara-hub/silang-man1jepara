@@ -1,4 +1,5 @@
 from django import forms
+from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
 from .models import User
 
@@ -54,6 +55,11 @@ class UserCreateForm(forms.ModelForm):
             'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'is_staff': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
+
+    def clean_password(self):
+        password = self.cleaned_data.get('password')
+        validate_password(password)
+        return password
 
     def clean_email(self):
         email = self.cleaned_data.get('email')
@@ -140,6 +146,8 @@ class AdminPasswordResetForm(forms.Form):
         p2 = cleaned_data.get('confirm_password')
         if p1 and p2 and p1 != p2:
             raise forms.ValidationError('Konfirmasi password tidak cocok dengan password baru.')
+        if p1:
+            validate_password(p1)
         return cleaned_data
 
 

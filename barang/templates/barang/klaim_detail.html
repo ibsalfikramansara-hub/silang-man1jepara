@@ -65,7 +65,7 @@
                     <p class="mt-3"><strong>Tanggal Klaim:</strong> {{ klaim.tanggal_klaim|date:"d M Y H:i" }}</p>
                     {% if klaim.tanggal_verifikasi %}
                         <p><strong>Tanggal Verifikasi:</strong> {{ klaim.tanggal_verifikasi|date:"d M Y H:i" }}</p>
-                        <p><strong>Verifikasi Oleh:</strong> {{ klaim.petugas_verifikasi.get_full_name|default:klaim.petugas_verifikasi.username|default:"-" }}</p>
+                        <p><strong>Verifikasi Oleh:</strong> {% if klaim.petugas_verifikasi %}{{ klaim.petugas_verifikasi.get_full_name|default:klaim.petugas_verifikasi.username }}{% else %}-{% endif %}</p>
                     {% endif %}
                     {% if klaim.catatan_verifikasi %}
                         <p><strong>Catatan Verifikasi:</strong> {{ klaim.catatan_verifikasi }}</p>
@@ -80,7 +80,7 @@
                 </div>
                 <div class="card-body">
                     <p><strong>Tanggal Serah Terima:</strong> {{ serah_terima.tanggal_serah_terima|date:"d M Y H:i" }}</p>
-                    <p><strong>Petugas:</strong> {{ serah_terima.petugas.get_full_name|default:serah_terima.petugas.username|default:"-" }}</p>
+                    <p><strong>Petugas:</strong> {% if serah_terima.petugas %}{{ serah_terima.petugas.get_full_name|default:serah_terima.petugas.username }}{% else %}-{% endif %}</p>
                     <p><strong>Tanda Tangan Digital:</strong> {{ serah_terima.tanda_tangan_digital|default:"-" }}</p>
                     {% if serah_terima.foto_bukti %}
                         <img src="{{ serah_terima.foto_bukti.url }}" alt="Bukti Serah Terima" class="img-fluid rounded border mt-2" style="max-height: 300px; object-fit: contain;">

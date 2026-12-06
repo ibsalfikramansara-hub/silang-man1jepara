@@ -74,7 +74,7 @@
                         <p><strong>Tanggal Selesai:</strong> {{ pengaduan.tanggal_selesai|date:"d M Y H:i" }}</p>
                     {% endif %}
                     {% if pengaduan.petugas_penanganan %}
-                        <p><strong>Petugas Penanganan:</strong> {{ pengaduan.petugas_penanganan.get_full_name|default:pengaduan.petugas_penanganan.username }}</p>
+                        <p><strong>Petugas Penanganan:</strong> {% if pengaduan.petugas_penanganan %}{{ pengaduan.petugas_penanganan.get_full_name|default:pengaduan.petugas_penanganan.username }}{% else %}Belum ditetapkan{% endif %}</p>
                     {% endif %}
                     {% if pengaduan.catatan_petugas %}
                         <p><strong>Catatan Petugas:</strong> {{ pengaduan.catatan_petugas }}</p>

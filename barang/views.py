@@ -6,9 +6,11 @@ laporan kehilangan (Pelapor), klaim barang, verifikasi kepemilikan, dan
 serah terima barang.
 """
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.views import redirect_to_login
 from django.views.generic import ListView, CreateView, UpdateView, DetailView, DeleteView
 from django.urls import reverse_lazy
 from django.shortcuts import redirect, get_object_or_404
+from django.http import Http404
 from django.contrib import messages
 from django.db.models import Q
 from django.utils import timezone
@@ -28,6 +30,10 @@ from accounts.views import RoleRequiredMixin
 
 def petugas_barang_can_handle(user):
     return user.is_superuser or user.is_admin() or user.is_kepala_madrasah() or user.is_petugas_barang()
+
+
+# Status barang temuan yang masih boleh diklaim
+STATUS_BISA_DIKLAIM = ['dilaporkan', 'dipublikasikan', 'diklaim_menunggu_verifikasi', 'klaim_ditolak']
 
 
 # =============================================================================
@@ -84,10 +90,18 @@ class BarangTemuanDetailView(LoginRequiredMixin, RoleRequiredMixin, DetailView):
             return self.request.user.is_authenticated
         return super().test_func()
 
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        if not petugas_barang_can_handle(self.request.user) and not obj.dipublikasikan:
+            raise Http404('Barang tidak ditemukan.')
+        return obj
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['klaim_list'] = self.object.klaim.all().order_by('-tanggal_klaim')
-        context['bisa_verifikasi'] = petugas_barang_can_handle(self.request.user)
+        is_staff = petugas_barang_can_handle(self.request.user)
+        # Daftar klaim (identitas pengklaim) hanya untuk petugas
+        context['klaim_list'] = self.object.klaim.all().order_by('-tanggal_klaim') if is_staff else []
+        context['bisa_verifikasi'] = is_staff
         return context
 
 
@@ -120,7 +134,7 @@ class BarangTemuanUpdateView(LoginRequiredMixin, RoleRequiredMixin, UpdateView):
 # Papan Barang Temuan (Publik untuk Civitas Akademika)
 # =============================================================================
 
-class PapanBarangTemuanView(ListView):
+class PapanBarangTemuanView(LoginRequiredMixin, ListView):
     """
     Papan barang temuan yang dipublikasikan. Akses untuk semua pengguna
     yang login (civitas akademika) untuk mencari barang yang hilang.
@@ -210,6 +224,12 @@ class LaporanKehilanganDetailView(LoginRequiredMixin, DetailView):
     template_name = 'barang/laporan_kehilangan_detail.html'
     context_object_name = 'laporan'
 
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        if obj.pelapor_id != self.request.user.id and not petugas_barang_can_handle(self.request.user):
+            raise Http404('Laporan tidak ditemukan.')
+        return obj
+
 
 # =============================================================================
 # Klaim Barang
@@ -222,11 +242,16 @@ class KlaimBarangCreateView(LoginRequiredMixin, CreateView):
     template_name = 'barang/klaim_form.html'
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         barang_id = kwargs.get('barang_id')
         if barang_id:
-            self.barang_temuan = get_object_or_404(BarangTemuan, id=barang_id)
+            self.barang_temuan = get_object_or_404(BarangTemuan, id=barang_id, dipublikasikan=True)
+            if self.barang_temuan.status not in STATUS_BISA_DIKLAIM:
+                messages.error(request, 'Barang ini sudah tidak dapat diklaim.')
+                return redirect('barang:barang_temuan_detail_public', pk=barang_id)
             # Cegah klaim duplikat yang masih menunggu
-            if KlaimBarang.objects.filter(
+            if request.user.is_authenticated and KlaimBarang.objects.filter(
                 barang_temuan=self.barang_temuan,
                 pelapor=request.user,
                 status='menunggu',
@@ -310,6 +335,8 @@ class VerifikasiKlaimView(LoginRequiredMixin, RoleRequiredMixin, UpdateView):
     allowed_roles = ['petugas_barang', 'admin']
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         obj = self.get_object()
         if obj.status != 'menunggu':
             messages.error(request, 'Klaim sudah diproses sebelumnya.')
@@ -328,8 +355,19 @@ class VerifikasiKlaimView(LoginRequiredMixin, RoleRequiredMixin, UpdateView):
         bt = obj.barang_temuan
         if status_baru == 'terverifikasi':
             bt.status = 'terverifikasi_diserahkan'
+            # Klaim lain yang masih menunggu otomatis ditolak (barang sudah terverifikasi)
+            bt.klaim.filter(status='menunggu').exclude(pk=obj.pk).update(
+                status='ditolak',
+                catatan_verifikasi='Ditolak otomatis: barang telah diverifikasi untuk klaim lain.',
+                petugas_verifikasi=self.request.user,
+                tanggal_verifikasi=timezone.now(),
+            )
         elif status_baru == 'ditolak':
-            bt.status = 'klaim_ditolak'
+            # Status barang hanya menjadi "klaim ditolak" jika tidak ada klaim lain yang menunggu
+            if bt.klaim.filter(status='menunggu').exists():
+                bt.status = 'diklaim_menunggu_verifikasi'
+            else:
+                bt.status = 'klaim_ditolak'
         bt.save()
 
         messages.success(
@@ -350,6 +388,8 @@ class SerahTerimaBarangCreateView(LoginRequiredMixin, RoleRequiredMixin, CreateV
     allowed_roles = ['petugas_barang', 'admin']
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         klaim_id = kwargs.get('klaim_id')
         self.klaim = get_object_or_404(KlaimBarang, id=klaim_id)
         if self.klaim.status != 'terverifikasi':
@@ -425,6 +465,8 @@ class CetakTandaTerimaKlaimView(LoginRequiredMixin, DetailView):
     context_object_name = 'klaim'
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         klaim = self.get_object()
         if request.user != klaim.pelapor and not (request.user.is_petugas_barang() or request.user.is_admin() or request.user.is_kepala_madrasah()):
             messages.error(request, 'Anda tidak berwenang mencetak tanda terima ini.')

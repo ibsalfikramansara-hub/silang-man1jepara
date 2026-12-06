@@ -6,13 +6,14 @@ Kepala Madrasah menangani eskalasi, serta rating kepuasan penyelesaian.
 """
 import csv
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.views import redirect_to_login
 from django.views.generic import ListView, CreateView, UpdateView, DeleteView, DetailView, TemplateView
 from django.urls import reverse_lazy
 from django.shortcuts import redirect, get_object_or_404
 from django.contrib import messages
 from django.db.models import Q, Count, Avg
 from django.utils import timezone
-from django.http import HttpResponse, HttpResponseForbidden
+from django.http import HttpResponse, HttpResponseForbidden, Http404
 from datetime import datetime
 
 from .models import KategoriPengaduan, Pengaduan, LogTindakLanjutPengaduan
@@ -37,6 +38,13 @@ def petugas_can_handle(petugas, pengaduan):
             or (pengaduan.kategori and pengaduan.kategori.petugas_penanggung_jawab_id == petugas.id)
         )
     return False
+
+
+def can_view_pengaduan(user, pengaduan):
+    """Pelapor hanya melihat miliknya; petugas sesuai kewenangan; kepala/admin semua."""
+    if pengaduan.pelapor_id == user.id:
+        return True
+    return petugas_can_handle(user, pengaduan)
 
 
 # =============================================================================
@@ -94,6 +102,12 @@ class PengaduanDetailView(LoginRequiredMixin, DetailView):
     template_name = 'pengaduan/detail.html'
     context_object_name = 'pengaduan'
 
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        if not can_view_pengaduan(self.request.user, obj):
+            raise Http404('Pengaduan tidak ditemukan.')
+        return obj
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['logs'] = self.object.logs.all()
@@ -114,6 +128,8 @@ class PengaduanUpdateView(LoginRequiredMixin, UpdateView):
     template_name = 'pengaduan/form.html'
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         obj = self.get_object()
         if obj.pelapor != request.user or obj.status != 'diajukan':
             messages.error(request, 'Pengaduan tidak dapat diubah.')
@@ -137,6 +153,8 @@ class PengaduanDeleteView(LoginRequiredMixin, DeleteView):
     success_url = reverse_lazy('pengaduan:pengaduan_list')
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         obj = self.get_object()
         if obj.pelapor != request.user or obj.status != 'diajukan':
             messages.error(request, 'Pengaduan tidak dapat dihapus.')
@@ -176,6 +194,12 @@ class PetugasPengaduanDetailView(LoginRequiredMixin, RoleRequiredMixin, DetailVi
     context_object_name = 'pengaduan'
     allowed_roles = ['petugas_pengaduan', 'admin', 'kepala_madrasah']
 
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        if not can_view_pengaduan(self.request.user, obj):
+            raise Http404('Pengaduan tidak ditemukan.')
+        return obj
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['logs'] = self.object.logs.all()
@@ -199,6 +223,8 @@ class PengaduanActionView(LoginRequiredMixin, RoleRequiredMixin, UpdateView):
     allowed_roles = ['petugas_pengaduan', 'admin', 'kepala_madrasah']
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         obj = self.get_object()
         if not petugas_can_handle(request.user, obj):
             return HttpResponseForbidden('Anda tidak berwenang menindaklanjuti pengaduan ini.')
@@ -217,6 +243,8 @@ class PengaduanActionView(LoginRequiredMixin, RoleRequiredMixin, UpdateView):
             self.object.tanggal_diproses = now
         if status_baru == 'selesai' and not self.object.tanggal_selesai:
             self.object.tanggal_selesai = now
+        elif status_baru != 'selesai':
+            self.object.tanggal_selesai = None
         self.object.save()
 
         LogTindakLanjutPengaduan.objects.create(
@@ -240,6 +268,8 @@ class EskalasiPengaduanView(LoginRequiredMixin, RoleRequiredMixin, UpdateView):
     allowed_roles = ['petugas_pengaduan', 'admin']
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         obj = self.get_object()
         if not petugas_can_handle(request.user, obj):
             return HttpResponseForbidden('Anda tidak berwenang mengeskalasi pengaduan ini.')
@@ -292,6 +322,8 @@ class RatingKepuasanView(LoginRequiredMixin, UpdateView):
     template_name = 'pengaduan/rating.html'
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         obj = self.get_object()
         if obj.pelapor != request.user or obj.status != 'selesai':
             messages.error(request, 'Rating hanya dapat diberikan pada pengaduan yang sudah selesai.')
@@ -332,7 +364,7 @@ class LaporanRekapitulasiView(LoginRequiredMixin, RoleRequiredMixin, TemplateVie
 
         if dari_tgl:
             try:
-                dt_from = datetime.strptime(dari_tgl, '%Y-%m-%d')
+                dt_from = datetime.strptime(dari_tgl, '%Y-%m-%d').date()
                 p_qs = p_qs.filter(tanggal_diajukan__date__gte=dt_from)
                 b_qs = b_qs.filter(tanggal_ditemukan__gte=dt_from)
                 l_qs = l_qs.filter(tanggal_diajukan__date__gte=dt_from)
@@ -342,7 +374,7 @@ class LaporanRekapitulasiView(LoginRequiredMixin, RoleRequiredMixin, TemplateVie
 
         if sampai_tgl:
             try:
-                dt_to = datetime.strptime(sampai_tgl, '%Y-%m-%d')
+                dt_to = datetime.strptime(sampai_tgl, '%Y-%m-%d').date()
                 p_qs = p_qs.filter(tanggal_diajukan__date__lte=dt_to)
                 b_qs = b_qs.filter(tanggal_ditemukan__lte=dt_to)
                 l_qs = l_qs.filter(tanggal_diajukan__date__lte=dt_to)

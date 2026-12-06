@@ -121,6 +121,14 @@ class KlaimBarangForm(forms.ModelForm):
 class KlaimActionForm(forms.ModelForm):
     """Form verifikasi klaim kepemilikan oleh Petugas Barang."""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Keputusan verifikasi harus final: terverifikasi atau ditolak
+        self.fields['status'].choices = [
+            (KlaimBarang.STATUS_TERVERIFIKASI, 'Terverifikasi'),
+            (KlaimBarang.STATUS_DITOLAK, 'Ditolak'),
+        ]
+
     class Meta:
         model = KlaimBarang
         fields = ['status', 'catatan_verifikasi']

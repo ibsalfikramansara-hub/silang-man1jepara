@@ -110,6 +110,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             context['total_selesai_bulan_ini'] = Pengaduan.objects.filter(
                 Q(petugas_penanganan=user) | Q(kategori__petugas_penanggung_jawab=user),
                 status='selesai',
+                tanggal_selesai__year=timezone.now().year,
                 tanggal_selesai__month=timezone.now().month,
             ).count()
 
@@ -133,7 +134,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             ).order_by('-tanggal_diajukan')[:10]
             context['total_eskalasi'] = Pengaduan.objects.filter(status='eskalasi').count()
             context['total_pengaduan_bulan_ini'] = Pengaduan.objects.filter(
-                tanggal_diajukan__month=timezone.now().month
+                tanggal_diajukan__year=timezone.now().year,
+                tanggal_diajukan__month=timezone.now().month,
             ).count()
 
         elif user.is_admin():
@@ -240,6 +242,10 @@ class UserUpdateView(LoginRequiredMixin, RoleRequiredMixin, UpdateView):
     allowed_roles = ['admin']
 
     def form_valid(self, form):
+        if self.object == self.request.user and not self.request.user.is_superuser:
+            if form.cleaned_data.get('role') != User.ROLE_ADMIN or not form.cleaned_data.get('is_active'):
+                form.add_error('role', 'Anda tidak dapat menurunkan peran atau menonaktifkan akun Anda sendiri.')
+                return self.form_invalid(form)
         messages.success(self.request, f'Pengguna {self.object.username} berhasil diperbarui.')
         return super().form_valid(form)
 
@@ -250,6 +256,21 @@ class UserDeleteView(LoginRequiredMixin, RoleRequiredMixin, DeleteView):
     template_name = 'accounts/user_confirm_delete.html'
     success_url = reverse_lazy('accounts:user_list')
     allowed_roles = ['admin']
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated:
+            target = get_object_or_404(User, pk=kwargs.get('pk'))
+            if target == request.user:
+                messages.error(request, 'Anda tidak dapat menghapus akun sendiri.')
+                return redirect('accounts:user_list')
+            if (target.pengaduan_diajukan.exists() or target.laporan_kehilangan.exists()
+                    or target.klaim_barang.exists()):
+                messages.error(
+                    request,
+                    f'Pengguna {target.username} memiliki riwayat pengaduan/laporan/klaim. '
+                    'Nonaktifkan akun saja agar data tetap tersimpan.')
+                return redirect('accounts:user_list')
+        return super().dispatch(request, *args, **kwargs)
 
     def form_valid(self, form):
         messages.success(self.request, f'Pengguna {self.object.username} berhasil dihapus.')

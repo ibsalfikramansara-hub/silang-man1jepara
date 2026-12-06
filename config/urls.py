@@ -3,7 +3,9 @@ from django.contrib import admin
 from django.urls import path, include
 from django.views.generic.base import RedirectView
 from django.conf import settings
-from django.conf.urls.static import static
+from django.contrib.auth.decorators import login_required
+from django.urls import re_path
+from django.views.static import serve as media_serve
 
 urlpatterns = [
     path('', RedirectView.as_view(url='dashboard/', permanent=False)),  # Arahkan root ke dashboard
@@ -13,5 +15,11 @@ urlpatterns = [
     path('barang/', include('barang.urls')),       # Modul barang temuan & kehilangan
 ]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# Berkas unggahan (foto barang, bukti serah terima) hanya untuk pengguna yang login.
+urlpatterns += [
+    re_path(
+        r'^%s(?P<path>.*)$' % settings.MEDIA_URL.lstrip('/'),
+        login_required(media_serve),
+        {'document_root': settings.MEDIA_ROOT},
+    ),
+]
