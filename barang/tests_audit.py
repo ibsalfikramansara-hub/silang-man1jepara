@@ -219,3 +219,40 @@ class BerkasTest(TestCase):
         a = User.objects.get(username='admin')
         self.assertFalse(a.has_usable_password())
         self.assertFalse(a.check_password('admin123'))
+
+
+import base64
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+
+PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+
+
+@override_settings(DEFAULT_FILE_STORAGE='accounts.storage.DatabaseStorage')
+class FotoDatabaseTest(AuditBase):
+    def test_unggah_dan_sajikan_foto(self):
+        self.client.force_login(self.satpam)
+        r = self.client.post(reverse('barang:barang_temuan_input'), {
+            'nama_barang': 'Tas', 'deskripsi': 'd', 'lokasi_ditemukan': 'x',
+            'tanggal_ditemukan': '2026-01-02', 'dipublikasikan': 'on',
+            'foto': SimpleUploadedFile('tas.png', PNG, content_type='image/png')})
+        self.assertEqual(r.status_code, 302, getattr(r, 'context', None) and r.context['form'].errors)
+        b = BarangTemuan.objects.get(nama_barang='Tas')
+        self.assertTrue(b.foto.name)
+        # login diperlukan
+        self.client.logout()
+        self.assertEqual(self.client.get(b.foto.url).status_code, 302)
+        self.client.force_login(self.siswa)
+        r = self.client.get(b.foto.url)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(b''.join(r.streaming_content), PNG)
+        self.assertEqual(self.client.get('/media/tidak/ada.png').status_code, 404)
+
+    def test_foto_terlalu_besar_ditolak(self):
+        self.client.force_login(self.satpam)
+        besar = PNG + b'0' * (2 * 1024 * 1024)
+        r = self.client.post(reverse('barang:barang_temuan_input'), {
+            'nama_barang': 'Besar', 'deskripsi': 'd', 'lokasi_ditemukan': 'x', 'tanggal_ditemukan': '2026-01-02',
+            'foto': SimpleUploadedFile('b.png', besar, content_type='image/png')})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(BarangTemuan.objects.filter(nama_barang='Besar').exists())

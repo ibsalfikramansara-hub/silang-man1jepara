@@ -176,6 +176,13 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# Di cloud (Postgres tersedia) simpan unggahan di database karena disk serverless bersifat sementara.
+if os.environ.get('MEDIA_DB_STORAGE', 'True' if os.environ.get('DATABASE_URL') else 'False') == 'True':
+    DEFAULT_FILE_STORAGE = 'accounts.storage.DatabaseStorage'
+
+# Batas ukuran unggahan foto (byte)
+MAX_UPLOAD_FOTO = 2 * 1024 * 1024
+
 # Field primary key default
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
