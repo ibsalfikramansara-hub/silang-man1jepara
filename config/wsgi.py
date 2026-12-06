@@ -12,17 +12,17 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 application = get_wsgi_application()
 app = application
 
-# Inisialisasi otomatis skema database & akun bawaan jika belum ada (Serverless Vercel)
+# Inisialisasi otomatis skema database & akun admin awal (Serverless Vercel):
+# jalankan migrasi bila ada yang tertunda, lalu seed admin jika database masih kosong.
 try:
     from django.db import connection
-    with connection.cursor() as cursor:
-        tables = connection.introspection.table_names(cursor)
-        if 'accounts_user' not in tables:
-            from django.core.management import call_command
-            call_command('migrate', interactive=False)
-            call_command('setup_cloud_db')
+    from django.db.migrations.executor import MigrationExecutor
+    from django.core.management import call_command
+
+    executor = MigrationExecutor(connection)
+    if executor.migration_plan(executor.loader.graph.leaf_nodes()):
+        call_command('migrate', interactive=False, verbosity=0)
+    call_command('setup_cloud_db', verbosity=0)
 except Exception as e:
     import logging
     logging.getLogger(__name__).warning(f"Inisialisasi startup database: {e}")
-
-

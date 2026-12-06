@@ -113,3 +113,20 @@ class User(AbstractUser):
 
     def __str__(self):
         return f'{self.get_full_name() or self.username} ({self.get_role_display()})'
+
+
+class BerkasUnggahan(models.Model):
+    """Penyimpanan berkas unggahan (foto) di database untuk hosting serverless tanpa disk."""
+
+    path = models.CharField(max_length=500, unique=True)
+    data = models.BinaryField()
+    content_type = models.CharField(max_length=100, blank=True)
+    size = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Berkas Unggahan'
+        verbose_name_plural = 'Berkas Unggahan'
+
+    def __str__(self):
+        return self.path

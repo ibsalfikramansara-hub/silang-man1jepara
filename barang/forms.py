@@ -3,7 +3,14 @@ from .models import (
     BarangTemuan, LaporanKehilangan, KlaimBarang,
     SerahTerimaBarang, LokasiPosBarang,
 )
+from django.conf import settings
 from accounts.models import User
+
+
+def _cek_ukuran(berkas):
+    if berkas and getattr(berkas, 'size', 0) > settings.MAX_UPLOAD_FOTO:
+        raise forms.ValidationError('Ukuran foto maksimal 2 MB.')
+    return berkas
 
 
 class BarangTemuanForm(forms.ModelForm):
@@ -44,6 +51,9 @@ class BarangTemuanForm(forms.ModelForm):
             }),
         }
 
+    def clean_foto(self):
+        return _cek_ukuran(self.cleaned_data.get('foto'))
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['lokasi_pos'].queryset = LokasiPosBarang.objects.filter(is_active=True)
@@ -62,6 +72,9 @@ class BarangTemuanUpdateForm(BarangTemuanForm):
 
 class LaporanKehilanganForm(forms.ModelForm):
     """Form pelaporan barang hilang oleh civitas akademika."""
+
+    def clean_foto_referensi(self):
+        return _cek_ukuran(self.cleaned_data.get('foto_referensi'))
 
     class Meta:
         model = LaporanKehilangan
@@ -144,6 +157,9 @@ class KlaimActionForm(forms.ModelForm):
 
 class SerahTerimaBarangForm(forms.ModelForm):
     """Form serah terima barang ke pemilik sah."""
+
+    def clean_foto_bukti(self):
+        return _cek_ukuran(self.cleaned_data.get('foto_bukti'))
 
     class Meta:
         model = SerahTerimaBarang
