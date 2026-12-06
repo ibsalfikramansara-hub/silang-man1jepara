@@ -10,12 +10,32 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-dev-key-change-in-production')
+# Deteksi lingkungan production/cloud: DEBUG otomatis False di sana kecuali diatur eksplisit.
+IS_PRODUCTION = bool(
+    os.environ.get('VERCEL') or os.environ.get('VERCEL_ENV')
+    or os.environ.get('RENDER') or os.environ.get('DATABASE_URL')
+)
+DEBUG = os.environ.get('DJANGO_DEBUG', 'False' if IS_PRODUCTION else 'True') == 'True'
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', 'True') == 'True'
+_secret = os.environ.get('DJANGO_SECRET_KEY')
+if not _secret:
+    if DEBUG:
+        _secret = 'django-insecure-dev-key-only-for-local-development'
+    else:
+        # Production tanpa DJANGO_SECRET_KEY: pakai kunci acak per proses (aman, tetapi sesi
+        # login hilang saat instance restart). Setel DJANGO_SECRET_KEY agar sesi stabil.
+        import secrets
+        _secret = secrets.token_urlsafe(64)
+SECRET_KEY = _secret
 
-ALLOWED_HOSTS = [h.strip() for h in os.environ.get('DJANGO_ALLOWED_HOSTS', '*').split(',') if h.strip()]
+_hosts = os.environ.get('DJANGO_ALLOWED_HOSTS')
+if _hosts:
+    ALLOWED_HOSTS = [h.strip() for h in _hosts.split(',') if h.strip()]
+elif DEBUG:
+    ALLOWED_HOSTS = ['*']
+else:
+    ALLOWED_HOSTS = ['.vercel.app', '.onrender.com', '.trycloudflare.com', '.koyeb.app',
+                     'localhost', '127.0.0.1']
 
 # CSRF Trusted Origins untuk deployment HTTPS
 csrf_origins = os.environ.get('CSRF_TRUSTED_ORIGINS', '')
@@ -61,7 +81,9 @@ MIDDLEWARE = [
 try:
     import whitenoise
     MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
-    STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+    # Tanpa manifest & dengan finders: aman walau collectstatic tidak dijalankan (mis. Vercel).
+    STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
+    WHITENOISE_USE_FINDERS = True
 except ImportError:
     pass
 
